@@ -7,6 +7,8 @@ import type {
   InterruptionReasonKey,
   TodayStats,
   RecordStatus,
+  Task,
+  TaskStats,
 } from '@/types'
 import { INTERRUPTION_REASONS } from '@/types'
 import {
@@ -18,6 +20,12 @@ import {
   appendInterruption,
   isSameDay,
   genId,
+  loadTasks,
+  appendTask,
+  updateTask,
+  deleteTask,
+  loadCurrentTaskId,
+  saveCurrentTaskId,
 } from '@/utils/storage'
 
 interface PomodoroState {
@@ -29,6 +37,8 @@ interface PomodoroState {
   currentPomodoroId: string | null
   records: PomodoroRecord[]
   interruptions: InterruptionRecord[]
+  tasks: Task[]
+  currentTaskId: string | null
 
   setSettings: (s: Partial<Settings>) => void
   startFocus: () => void
@@ -43,6 +53,16 @@ interface PomodoroState {
   getTodayStats: () => TodayStats
   getTodayRecords: () => PomodoroRecord[]
   getTodayInterruptions: () => InterruptionRecord[]
+
+  addTask: (name: string, color: string, emoji: string) => void
+  editTask: (id: string, name: string, color: string, emoji: string) => void
+  removeTask: (id: string) => void
+  toggleArchiveTask: (id: string) => void
+  setCurrentTaskId: (id: string | null) => void
+  getCurrentTask: () => Task | null
+  getActiveTasks: () => Task[]
+  getArchivedTasks: () => Task[]
+  getTodayTaskStats: () => TaskStats[]
 }
 
 function createPomodoroRecord(
@@ -51,7 +71,7 @@ function createPomodoroRecord(
   durationSeconds: number,
   status: RecordStatus,
   startedAt: string,
-  interruptionId?: string,
+  opts?: { interruptionId?: string; taskId?: string },
 ): PomodoroRecord {
   return {
     id: genId(),
@@ -61,7 +81,8 @@ function createPomodoroRecord(
     status,
     startedAt,
     endedAt: new Date().toISOString(),
-    interruptionId,
+    interruptionId: opts?.interruptionId,
+    taskId: opts?.taskId,
   }
 }
 
@@ -74,6 +95,8 @@ export const usePomodoroStore = create<PomodoroState>((set, get) => ({
   currentPomodoroId: null,
   records: loadRecords(),
   interruptions: loadInterruptions(),
+  tasks: loadTasks(),
+  currentTaskId: loadCurrentTaskId(),
 
   setSettings: (partial) => {
     const next = { ...get().settings, ...partial }
@@ -82,24 +105,28 @@ export const usePomodoroStore = create<PomodoroState>((set, get) => ({
   },
 
   startFocus: () => {
-    const { settings } = get()
+    const { settings, currentTaskId } = get()
     const total = settings.focusMinutes * 60
-    const record: PomodoroRecord = {
-      id: genId(),
-      type: 'focus',
-      totalSeconds: total,
-      durationSeconds: 0,
-      status: 'completed',
-      startedAt: new Date().toISOString(),
-      endedAt: '',
-    }
+    const startedAt = new Date().toISOString()
+    const recordId = genId()
     set({
       status: 'FOCUS_RUNNING',
       totalSeconds: total,
       remainingSeconds: total,
-      startedAt: record.startedAt,
-      currentPomodoroId: record.id,
+      startedAt,
+      currentPomodoroId: recordId,
     })
+    const preview: PomodoroRecord = {
+      id: recordId,
+      type: 'focus',
+      totalSeconds: total,
+      durationSeconds: 0,
+      status: 'completed',
+      startedAt,
+      endedAt: '',
+      taskId: currentTaskId ?? undefined,
+    }
+    void preview
   },
 
   startBreak: () => {
@@ -147,6 +174,7 @@ export const usePomodoroStore = create<PomodoroState>((set, get) => ({
       currentPomodoroId,
       records,
       interruptions,
+      currentTaskId,
     } = get()
     if (status !== 'FOCUS_RUNNING' && status !== 'FOCUS_PAUSED') return
     if (!startedAt || !currentPomodoroId) return
@@ -172,6 +200,7 @@ export const usePomodoroStore = create<PomodoroState>((set, get) => ({
       startedAt,
       endedAt: new Date().toISOString(),
       interruptionId: interruption.id,
+      taskId: currentTaskId ?? undefined,
     }
     const newRecords = appendRecord(focusRecord)
 
@@ -191,6 +220,7 @@ export const usePomodoroStore = create<PomodoroState>((set, get) => ({
       startedAt,
       currentPomodoroId,
       records,
+      currentTaskId,
     } = get()
     if (!startedAt || !currentPomodoroId) return
 
@@ -201,16 +231,17 @@ export const usePomodoroStore = create<PomodoroState>((set, get) => ({
         type: 'focus',
         totalSeconds,
         durationSeconds: elapsed,
-        status: remainingSeconds <= 0 ? 'completed' : 'completed',
+        status: 'completed',
         startedAt,
         endedAt: new Date().toISOString(),
+        taskId: currentTaskId ?? undefined,
       }
       const newRecords = appendRecord(rec)
       set({ status: 'FOCUS_INTERRUPTED', remainingSeconds: 0, records: newRecords })
       get().startBreak()
     } else if (status === 'BREAK_RUNNING' || status === 'BREAK_PAUSED') {
       const elapsed = totalSeconds - remainingSeconds
-      const rec: PomodoroRecord = createPomodoroRecord(
+      const rec = createPomodoroRecord(
         'break',
         totalSeconds,
         elapsed,
@@ -235,7 +266,7 @@ export const usePomodoroStore = create<PomodoroState>((set, get) => ({
     if (status !== 'BREAK_RUNNING' && status !== 'BREAK_PAUSED') return
     if (startedAt && currentPomodoroId) {
       const elapsed = totalSeconds - remainingSeconds
-      const rec: PomodoroRecord = createPomodoroRecord(
+      const rec = createPomodoroRecord(
         'break',
         totalSeconds,
         elapsed,
@@ -323,5 +354,126 @@ export const usePomodoroStore = create<PomodoroState>((set, get) => ({
   getTodayInterruptions: () => {
     const todayStr = new Date().toISOString()
     return get().interruptions.filter((i) => isSameDay(i.timestamp, todayStr))
+  },
+
+  addTask: (name, color, emoji) => {
+    const { tasks } = get()
+    const task: Task = {
+      id: genId(),
+      name,
+      color,
+      emoji,
+      archived: false,
+      createdAt: new Date().toISOString(),
+      sortOrder: tasks.length,
+    }
+    const newTasks = appendTask(task)
+    set({ tasks: newTasks })
+  },
+
+  editTask: (id, name, color, emoji) => {
+    const { tasks } = get()
+    const task = tasks.find((t) => t.id === id)
+    if (!task) return
+    const updated: Task = { ...task, name, color, emoji }
+    const newTasks = updateTask(updated)
+    set({ tasks: newTasks })
+  },
+
+  removeTask: (id) => {
+    const { currentTaskId } = get()
+    const newTasks = deleteTask(id)
+    const patch: Partial<PomodoroState> = { tasks: newTasks }
+    if (currentTaskId === id) {
+      patch.currentTaskId = null
+      saveCurrentTaskId(null)
+    }
+    set(patch as PomodoroState)
+  },
+
+  toggleArchiveTask: (id) => {
+    const { tasks, currentTaskId } = get()
+    const task = tasks.find((t) => t.id === id)
+    if (!task) return
+    const updated: Task = { ...task, archived: !task.archived }
+    const newTasks = updateTask(updated)
+    const patch: Partial<PomodoroState> = { tasks: newTasks }
+    if (currentTaskId === id && updated.archived) {
+      patch.currentTaskId = null
+      saveCurrentTaskId(null)
+    }
+    set(patch as PomodoroState)
+  },
+
+  setCurrentTaskId: (id) => {
+    saveCurrentTaskId(id)
+    set({ currentTaskId: id })
+  },
+
+  getCurrentTask: () => {
+    const { tasks, currentTaskId } = get()
+    return tasks.find((t) => t.id === currentTaskId) || null
+  },
+
+  getActiveTasks: () => {
+    return get()
+      .tasks.filter((t) => !t.archived)
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+  },
+
+  getArchivedTasks: () => {
+    return get()
+      .tasks.filter((t) => t.archived)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  },
+
+  getTodayTaskStats: (): TaskStats[] => {
+    const todayStr = new Date().toISOString()
+    const { records, interruptions, tasks } = get()
+
+    const todayRecords = records.filter(
+      (r) => r.type === 'focus' && isSameDay(r.startedAt, todayStr),
+    )
+    const todayInterruptions = interruptions.filter((i) => isSameDay(i.timestamp, todayStr))
+
+    const statsMap = new Map<string | null, TaskStats>()
+
+    for (const rec of todayRecords) {
+      const tid = rec.taskId || null
+      if (!statsMap.has(tid)) {
+        const task = tasks.find((t) => t.id === tid)
+        statsMap.set(tid, {
+          taskId: tid,
+          taskName: task ? task.name : '未分类',
+          taskEmoji: task ? task.emoji : '📌',
+          taskColor: task ? task.color : '#94A3B8',
+          completedPomodoros: 0,
+          totalFocusMinutes: 0,
+          interruptionCount: 0,
+        })
+      }
+      const s = statsMap.get(tid)!
+      if (rec.status === 'completed') {
+        s.completedPomodoros += 1
+        s.totalFocusMinutes += Math.round(rec.durationSeconds / 60)
+      }
+    }
+
+    const interruptionByPomodoro = new Map<string, InterruptionRecord>()
+    for (const it of todayInterruptions) {
+      interruptionByPomodoro.set(it.pomodoroId, it)
+    }
+
+    for (const rec of todayRecords) {
+      const tid = rec.taskId || null
+      if (interruptionByPomodoro.has(rec.id)) {
+        const s = statsMap.get(tid)
+        if (s) s.interruptionCount += 1
+      }
+    }
+
+    return Array.from(statsMap.values()).sort(
+      (a, b) => b.completedPomodoros + b.interruptionCount - (a.completedPomodoros + a.interruptionCount),
+    )
   },
 }))

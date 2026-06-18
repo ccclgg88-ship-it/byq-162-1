@@ -5,6 +5,7 @@ import { usePomodoroStore } from '@/store/pomodoro'
 import { useTimer } from '@/hooks/useTimer'
 import { ProgressRing } from '@/components/ProgressRing'
 import { StatsPanel } from '@/components/StatsPanel'
+import { CurrentTaskBadge } from '@/components/CurrentTaskBadge'
 import { formatMMSS } from '@/utils/storage'
 
 export default function BreakPage() {
@@ -91,10 +92,11 @@ export default function BreakPage() {
             <span className="text-sm">回首页</span>
           </button>
 
-          <div className="flex items-center gap-2 text-sm">
-            <span className="px-3 py-1.5 rounded-full bg-calm-500/15 text-calm-500 font-medium border border-calm-500/25">
+          <div className="flex items-center gap-3">
+            <span className="px-3 py-1.5 rounded-full bg-calm-500/15 text-calm-500 font-medium border border-calm-500/25 text-sm">
               🌿 休息中
             </span>
+            <CurrentTaskBadge variant="break" />
           </div>
 
           <button

@@ -6,6 +6,7 @@ import { useTimer } from '@/hooks/useTimer'
 import { ProgressRing } from '@/components/ProgressRing'
 import { InterruptionModal } from '@/components/InterruptionModal'
 import { StatsPanel } from '@/components/StatsPanel'
+import { CurrentTaskBadge } from '@/components/CurrentTaskBadge'
 import { formatMMSS } from '@/utils/storage'
 import type { InterruptionReasonKey } from '@/types'
 
@@ -89,10 +90,11 @@ export default function FocusPage() {
             <span className="text-sm">退出</span>
           </button>
 
-          <div className="flex items-center gap-2 text-sm">
-            <span className="px-3 py-1.5 rounded-full bg-tomato-500/10 text-tomato-500 font-medium border border-tomato-500/20">
+          <div className="flex items-center gap-3">
+            <span className="px-3 py-1.5 rounded-full bg-tomato-500/10 text-tomato-500 font-medium border border-tomato-500/20 text-sm">
               🔴 专注中
             </span>
+            <CurrentTaskBadge variant="focus" />
           </div>
 
           <button

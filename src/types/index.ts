@@ -35,6 +35,17 @@ export interface PomodoroRecord {
   startedAt: string
   endedAt: string
   interruptionId?: string
+  taskId?: string
+}
+
+export interface Task {
+  id: string
+  name: string
+  color: string
+  emoji: string
+  archived: boolean
+  createdAt: string
+  sortOrder: number
 }
 
 export interface InterruptionRecord {
@@ -54,3 +65,26 @@ export interface TodayStats {
   averageFocusMinutes: number
   interruptionDistribution: Record<string, { label: string; count: number; color: string; emoji: string }>
 }
+
+export interface TaskStats {
+  taskId: string | null
+  taskName: string
+  taskEmoji: string
+  taskColor: string
+  completedPomodoros: number
+  totalFocusMinutes: number
+  interruptionCount: number
+}
+
+export const TASK_COLORS = [
+  '#D94848',
+  '#F5A623',
+  '#4A9D7C',
+  '#60A5FA',
+  '#A78BFA',
+  '#F472B6',
+  '#22D3EE',
+  '#F87171',
+]
+
+export const TASK_EMOJIS = ['📚', '📝', '🎯', '💡', '💻', '🎨', '🏃', '🧘', '🎵', '📖']
